@@ -241,14 +241,15 @@ Requirements:
 
         return jsonify({"email": email.strip()})
 
-    except urllib.error.HTTPError as error:
-        if error.code == 429:
-            return jsonify({
-                "error": "AI usage limit reached. Please try again later."
-            }), 429
-
+        except urllib.error.HTTPError as error:
+        error_body = error.read().decode("utf-8", errors="replace")
+        app.logger.error(
+            "Google AI HTTP error %s: %s",
+            error.code,
+            error_body
+        )
         return jsonify({
-            "error": "Google AI returned an error. Check your API key and model access."
+            "error": f"Google AI error {error.code}. Check Render logs."
         }), 502
 
     except Exception:
