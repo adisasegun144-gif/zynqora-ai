@@ -1,4 +1,8 @@
 
+import os
+import json
+import urllib.request
+import urllib.error
 from flask import Flask, request, jsonify, render_template_string
 
 app = Flask(__name__)
@@ -49,6 +53,7 @@ button {
     border-radius:8px;
     text-align:left;
     white-space:pre-wrap;
+    min-height:80px;
 }
 </style>
 </head>
@@ -73,7 +78,7 @@ placeholder="Describe the email you want to write..."></textarea>
 <option value="Casual">Casual</option>
 </select>
 
-<button onclick="generateEmail()">Generate Email</button>
+<button id="generate" onclick="generateEmail()">Generate Email</button>
 
 <h3>Your generated email</h3>
 <div id="result">Your email will appear here.</div>
@@ -109,13 +114,15 @@ async function generateEmail() {
     const subject = document.getElementById("subject").value;
     const tone = document.getElementById("tone").value;
     const result = document.getElementById("result");
+    const button = document.getElementById("generate");
 
     if (!details.trim()) {
         result.textContent = "Please describe the email first.";
         return;
     }
 
-    result.textContent = "Generating your email...";
+    result.textContent = "ZYNQORA AI is writing your email...";
+    button.disabled = true;
 
     try {
         const response = await fetch("/generate-email", {
@@ -125,9 +132,17 @@ async function generateEmail() {
         });
 
         const data = await response.json();
-        result.textContent = data.email || data.error;
+
+        if (!response.ok) {
+            throw new Error(data.error || "Email generation failed.");
+        }
+
+        result.textContent = data.email;
     } catch (error) {
-        result.textContent = "Something went wrong. Please try again.";
+        result.textContent = error.message ||
+            "Something went wrong. Please try again.";
+    } finally {
+        button.disabled = false;
     }
 }
 
@@ -143,47 +158,109 @@ function copyEmail() {
 </html>
 """
 
+
 @app.route("/")
 def home():
     return render_template_string(HTML)
 
+
 @app.route("/generate-email", methods=["POST"])
 def generate_email():
-    data = request.get_json() or {}
-    details = data.get("details", "").strip()
-    subject = data.get("subject", "").strip()
-    tone = data.get("tone", "Professional")
+    api_key = os.environ.get("GEMINI_API_KEY")
+
+    if not api_key:
+        return jsonify({
+            "error": "AI setup incomplete. Please check the Render API key."
+        }), 500
+
+    data = request.get_json(silent=True) or {}
+
+    details = str(data.get("details", "")).strip()
+    subject = str(data.get("subject", "")).strip()
+    tone = str(data.get("tone", "Professional")).strip()
 
     if not details:
         return jsonify({"error": "Please enter your email details."}), 400
 
-    greetings = {
-        "Professional": "Hello,",
-        "Friendly": "Hi there,",
-        "Formal": "Dear Sir/Madam,",
-        "Casual": "Hi,"
-    }
+    if len(details) > 5000 or len(subject) > 200:
+        return jsonify({"error": "Your text is too long."}), 400
 
-    closing = {
-        "Professional": "Best regards,",
-        "Friendly": "Warm regards,",
-        "Formal": "Yours faithfully,",
-        "Casual": "Thanks,"
-    }
+    if tone not in ["Professional", "Friendly", "Formal", "Casual"]:
+        tone = "Professional"
 
-    email = (
-        f"Subject: {subject or 'Your Email'}\n\n"
-        f"{greetings.get(tone, 'Hello,')}\n\n"
-        f"{details}\n\n"
-        f"{closing.get(tone, 'Best regards,')}\n"
-        f"Your Name"
+    prompt = f"""
+You are the professional email-writing assistant
+for an AI platform called ZYNQORA AI.
+
+Write a complete, natural, well-structured email
+based on the user's instructions.
+
+Tone: {tone}
+Subject: {subject if subject else "Choose an appropriate subject"}
+
+User's instructions:
+{details}
+
+Requirements:
+- Write a suitable subject line.
+- Include an appropriate greeting.
+- Write a clear and natural email.
+- Include a suitable closing.
+- Do not simply repeat the user's instructions.
+- Do not invent facts that the user did not provide.
+- Use [Your Name] where a name is needed.
+- Return only the finished email.
+"""
+
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/"
+        "models/gemini-3.8-flash:generateContent"
     )
 
-    return jsonify({"email": email})
+    payload = {
+        "contents": [{
+            "parts": [{"text": prompt}]
+        }]
+    }
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key
+        },
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=45) as response:
+            result = json.loads(response.read().decode("utf-8"))
+
+        email = result["candidates"][0]["content"]["parts"][0]["text"]
+
+        return jsonify({"email": email.strip()})
+
+    except urllib.error.HTTPError as error:
+        if error.code == 429:
+            return jsonify({
+                "error": "AI usage limit reached. Please try again later."
+            }), 429
+
+        return jsonify({
+            "error": "Google AI returned an error. Check your API key and model access."
+        }), 502
+
+    except Exception:
+        return jsonify({
+            "error": "Could not connect to the AI service. Please try again."
+        }), 502
+
 
 @app.route("/api/health")
 def health():
     return jsonify({"status": "ZYNQORA AI online"})
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
