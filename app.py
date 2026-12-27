@@ -236,14 +236,12 @@ Requirements:
     try:
         with urllib.request.urlopen(req, timeout=45) as response:
             result = json.loads(response.read().decode("utf-8"))
-
         email = result["candidates"][0]["content"]["parts"][0]["text"]
 
         return jsonify({"email": email.strip()})
 
     except urllib.error.HTTPError as error:
         error_body = error.read().decode("utf-8", errors="replace")
-
         app.logger.error(
             "Google AI HTTP error %s: %s",
             error.code,
