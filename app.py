@@ -229,7 +229,7 @@ Requirements:
         }]
     }
 
-    req = urllib.request.Request(
+        req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers={
@@ -244,12 +244,10 @@ Requirements:
             result = json.loads(response.read().decode("utf-8"))
 
         email = result["candidates"][0]["content"]["parts"][0]["text"]
-
         return jsonify({"email": email.strip()})
 
     except urllib.error.HTTPError as error:
         error_body = error.read().decode("utf-8", errors="replace")
-
         app.logger.error(
             "Google AI HTTP error %s: %s",
             error.code,
@@ -267,10 +265,12 @@ Requirements:
 
     except Exception:
         app.logger.exception("AI service request failed")
-
         return jsonify({
             "error": "Could not connect to the AI service. Please try again."
         }), 502
+
+
+
 @app.route("/api/health")
 def health():
     return jsonify({"status": "ZYNQORA AI online"})
