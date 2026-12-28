@@ -269,8 +269,6 @@ Requirements:
             "error": "Could not connect to the AI service. Please try again."
         }), 502
 
-
-
 @app.route("/api/health")
 def health():
     return jsonify({"status": "ZYNQORA AI online"})
